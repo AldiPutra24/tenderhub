@@ -4,7 +4,7 @@ Dokumen ini menjelaskan workflow data tender GPFE PROC HUB.
 
 ## Prioritas Data Source
 
-Primary operational source: **SPSE via `scrape_spse_live`**
+Primary operational source: **SPSE via `scrape_spse_live_v2`** (versi cepat dari `scrape_spse_live`, lihat bagian "Scraper v2")
 
 Dipakai untuk:
 
@@ -87,6 +87,120 @@ FAILED
 
 Tahapan yang mengandung kata `batal` atau `gagal` dinormalisasi menjadi
 `FAILED`. Tender aktif adalah `OPEN` + `ONGOING`.
+
+## Scraper v2: `scrape_spse_live_v2` (Disarankan)
+
+`scrape_spse_live_v2` memakai opsi dan alur yang sama dengan `scrape_spse_live`,
+tetapi lebih cepat untuk sync rutin:
+
+- **Write DB per halaman**: tender existing satu halaman DataTables diambil
+  dengan satu query, baris yang tidak berubah dilewati (`unchanged=` di log),
+  baris baru via `bulk_create`, baris berubah via `bulk_update`, dalam satu
+  transaksi per halaman. Sangat terasa saat database PostgreSQL remote.
+- **`raw_data` JSON valid**: key `spse_list` dan `spse_detail` diganti setiap
+  run, tidak lagi dibungkus `previous` berulang. Data lama (repr Python /
+  rantai `previous`) otomatis diratakan saat baris berikutnya ditulis.
+- **Detail lebih hemat**: session SPSE di-warm sekali per slug (bukan sebelum
+  setiap detail), dan detail hanya menyimpan field yang benar-benar berubah.
+- **Checkpoint terpisah**: `cache/scrape_progress_v2.json`, sehingga tidak
+  bentrok dengan checkpoint v1 (`cache/scrape_progress.json`).
+
+Update rutin (mulai dari awal):
+
+```bash
+python manage.py scrape_spse_live_v2 --all-slugs --tahun 2026 --length 100 --sleep-min 0.5 --sleep-max 1.5 --then-detail-only --missing-detail-only --detail-status OPEN,ONGOING --reset-progress
+```
+
+Lanjutkan run yang terhenti:
+
+```bash
+python manage.py scrape_spse_live_v2 --all-slugs --tahun 2026 --length 100 --sleep-min 0.5 --sleep-max 1.5 --then-detail-only --missing-detail-only --detail-status OPEN,ONGOING --resume --no-refresh-slugs
+```
+
+Catatan:
+
+- `--length 100` memangkas jumlah halaman dan sleep list 4x dibanding default 25.
+- Jika muncul `403`, `429`, atau `Akses Ditolak`, naikkan kembali sleep ke
+  `--sleep-min 2 --sleep-max 5`.
+- Saat `--resume`, pakai `--no-refresh-slugs` agar daftar slug tidak berubah;
+  jika berubah, checkpoint dianggap mismatch dan scrape mulai dari awal.
+- Run v2 pertama gunakan `--reset-progress` (checkpoint v2 belum ada).
+- Run pertama akan mencatat banyak `updated` karena `raw_data` dikonversi ke
+  JSON; run berikutnya sebagian besar `unchanged`.
+- Command menulis ke database di `DATABASE_URL` (`.env`). Pastikan targetnya
+  benar sebelum menjalankan dari lokal.
+
+### Mode Detail: `--enrich-detail` vs `--then-detail-only`
+
+| Mode | Alur | Detail yang diambil |
+|---|---|---|
+| `--enrich-detail` | Detail diambil langsung setelah tiap halaman list | Hanya tender yang baru dibuat atau berubah di run ini |
+| `--then-detail-only` | List semua slug selesai dulu, baru fase detail | Semua tender di DB yang lolos filter (termasuk tender lama yang belum lengkap) |
+
+Waktu per detail sama (1 request + sleep), tetapi `--enrich-detail` biasanya
+lebih cepat karena jumlah detail lebih sedikit, dan tender baru langsung
+lengkap (tanggal, lokasi, pagu) tanpa menunggu 599 slug selesai.
+
+Dengan `--missing-detail-only`, tender yang detailnya sudah lengkap dilewati.
+
+Catatan `--enrich-detail`:
+
+- Tender lama yang belum lengkap tetapi tidak berubah tidak tersentuh;
+  dirapikan oleh job Mingguan (`--detail-only`).
+- Token list diambil sekali per slug. Jika satu slug punya sangat banyak tender
+  baru (misalnya run pertama setelah lama tidak scrape), token bisa kedaluwarsa
+  di tengah slug dan sisa halaman slug tersebut gagal. Untuk run seperti itu
+  gunakan `--then-detail-only`.
+
+### Jadwal Update yang Disarankan
+
+| Kapan | Tujuan | Perintah |
+|---|---|---|
+| 3x sehari (06:00, 12:00, 17:00) | Tender baru + perubahan status, detail langsung | Cepat (`--enrich-detail`) |
+| Setiap malam (01:00) | Refresh slug, lengkapi semua tender aktif yang belum lengkap | Malam (`--then-detail-only`) |
+| Mingguan (Minggu 02:00) | Refresh detail tender aktif (peserta, HPS, lokasi) | Mingguan |
+
+Cepat:
+
+```bash
+python manage.py scrape_spse_live_v2 --all-slugs --tahun 2026 --length 100 --sleep-min 0.5 --sleep-max 1.5 --no-refresh-slugs --enrich-detail --missing-detail-only --detail-status OPEN,ONGOING --reset-progress
+```
+
+Malam:
+
+```bash
+python manage.py scrape_spse_live_v2 --all-slugs --tahun 2026 --length 100 --sleep-min 1 --sleep-max 3 --then-detail-only --missing-detail-only --detail-status OPEN,ONGOING --reset-progress
+```
+
+Mingguan:
+
+```bash
+python manage.py scrape_spse_live_v2 --all-slugs --tahun 2026 --detail-only --detail-status OPEN,ONGOING --sleep-min 1 --sleep-max 3 --reset-progress
+```
+
+Aturan jadwal:
+
+- Jangan jalankan dua run bersamaan (checkpoint dipakai bersama, tidak ada
+  lock). Di Windows Task Scheduler pilih *"If the task is already running: Do
+  not start a new instance"*.
+- Menjelang pergantian tahun (mulai sekitar November), tambahkan job Cepat
+  dengan `--tahun 2027` dan pertahankan `--tahun 2026` sampai sekitar Maret.
+- Simpan output tiap run ke file log dan pantau `failed=` / `Akses Ditolak`.
+- Di VPS jalankan `send_tender_digest` harian (misalnya 07:30) setelah data
+  pagi masuk.
+
+Contoh `run_scrape_fast.bat` untuk Windows Task Scheduler (buat folder `logs`
+terlebih dahulu):
+
+```bat
+cd /d "C:\path\to\tenderapp"
+call venv\Scripts\activate
+python -X utf8 manage.py scrape_spse_live_v2 --all-slugs --tahun 2026 --length 100 --sleep-min 0.5 --sleep-max 1.5 --no-refresh-slugs --enrich-detail --missing-detail-only --detail-status OPEN,ONGOING --reset-progress >> logs\scrape_fast.log 2>&1
+```
+
+```bat
+schtasks /create /tn "TenderHub Scrape Fast" /tr "C:\path\to\run_scrape_fast.bat" /sc daily /st 06:00
+```
 
 ## Export/Import SPSE Lokal ke VPS
 

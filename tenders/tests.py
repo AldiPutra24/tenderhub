@@ -1,3 +1,4 @@
+import json
 from collections import OrderedDict
 from datetime import timedelta
 
@@ -454,3 +455,51 @@ class TenderDigestEmailTests(TestCase):
 
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(TenderNotificationEmailLog.objects.count(), 1)
+
+
+class ScrapeSpseLiveV2Tests(TestCase):
+    def make_row(self, kode, tahapan="Pengumuman Pascakualifikasi", hps="Rp 1.500.000,00"):
+        return [kode, "Paket Jalan", "Kota Test", tahapan, hps, "Tender", "Pascakualifikasi",
+                "Harga Terendah", "Pekerjaan Konstruksi - TA 2026", "", ""]
+
+    def test_raw_data_flattens_legacy_previous_chain(self):
+        from tenders.management.commands.scrape_spse_live_v2 import load_raw_data, merge_raw_data
+
+        legacy = str({"previous": str({"realisasi": {"a": 1}, "spse_list": {"old": True}}), "spse_list": {"new": True}})
+        data = load_raw_data(legacy)
+        self.assertEqual(data, {"spse_list": {"new": True}, "realisasi": {"a": 1}})
+
+        merged = json.loads(merge_raw_data(legacy, "spse_detail", {"x": 1}))
+        self.assertNotIn("previous", merged)
+        self.assertEqual(merged["spse_detail"], {"x": 1})
+
+    def test_write_list_page_creates_skips_unchanged_and_updates(self):
+        from tenders.management.commands.scrape_spse_live_v2 import build_list_entry, write_list_page
+
+        entries = [build_list_entry(self.make_row(k), "kotatest", "LPSE Kota Test") for k in ("101", "102")]
+        created, updated, unchanged = write_list_page(entries)
+        self.assertEqual((sorted(created), updated, unchanged), (["101", "102"], [], 0))
+        tender = Tender.objects.get(kode_tender="101")
+        self.assertEqual(tender.nilai_hps, 1500000)
+        self.assertEqual(tender.status, "OPEN")
+        self.assertIn("spse_list", json.loads(tender.raw_data))
+
+        created, updated, unchanged = write_list_page(entries)
+        self.assertEqual((created, updated, unchanged), ([], [], 2))
+
+        changed = [build_list_entry(self.make_row("101", tahapan="Tender Sudah Selesai"), "kotatest", "LPSE Kota Test")]
+        created, updated, unchanged = write_list_page(changed)
+        self.assertEqual((created, updated), ([], ["101"]))
+        tender.refresh_from_db()
+        self.assertEqual(tender.status, "FINISH")
+        self.assertEqual(Tender.objects.count(), 2)
+
+    def test_write_list_page_reuses_blank_slug_row(self):
+        from tenders.management.commands.scrape_spse_live_v2 import build_list_entry, write_list_page
+
+        existing = Tender.objects.create(kode_tender="201", lpse_slug="", data_source=Tender.SOURCE_REALISASI)
+        write_list_page([build_list_entry(self.make_row("201"), "kotatest", "LPSE Kota Test")])
+        existing.refresh_from_db()
+        self.assertEqual(existing.lpse_slug, "kotatest")
+        self.assertEqual(existing.data_source, Tender.SOURCE_MIXED)
+        self.assertEqual(Tender.objects.count(), 1)
