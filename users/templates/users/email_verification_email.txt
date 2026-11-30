@@ -2,10 +2,11 @@ Halo,
 
 Terima kasih telah mendaftar di GPFE PROC HUB.
 
-Untuk mengaktifkan akun, silakan lakukan verifikasi alamat email melalui tautan berikut:
+Verifikasi alamat email Anda melalui tautan berikut:
 {{ verification_url }}
 
-Setelah proses verifikasi selesai, akun Anda akan melalui tahap peninjauan oleh administrator. Akses ke seluruh fitur akan diberikan setelah akun disetujui.
+{% if profile.activate_on_email_verification %}Setelah verifikasi berhasil, akun akan aktif dan Anda dapat masuk menggunakan email dan kata sandi Anda.
+{% endif %}
 
 Apabila Anda tidak pernah melakukan pendaftaran, Anda dapat mengabaikan email ini.
 

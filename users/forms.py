@@ -106,7 +106,7 @@ class ApprovedAuthenticationForm(AuthenticationForm):
     error_messages = {
         **AuthenticationForm.error_messages,
         "invalid_login": "Gagal masuk. Periksa kembali email dan kata sandi.",
-        "inactive": "Akun Anda belum aktif atau masih menunggu approval admin.",
+        "inactive": "Akun Anda tidak aktif.",
         "unverified": "Email belum diverifikasi. Silakan lakukan verifikasi melalui tautan yang telah dikirim ke alamat email Anda.",
         "locked": "Terlalu banyak percobaan login gagal.",
     }
@@ -127,15 +127,18 @@ class ApprovedAuthenticationForm(AuthenticationForm):
             raise self.get_locked_error()
 
         if username:
-            inactive_user = User.objects.filter(username=username, is_active=False).first()
+            inactive_user = User.objects.select_related("vendor_profile").filter(
+                username=username, is_active=False,
+            ).first()
             password = self.cleaned_data.get("password")
             if inactive_user and password and inactive_user.check_password(password):
                 if self.record_failed_attempt(username, reason="inactive"):
                     raise self.get_locked_error()
-                raise forms.ValidationError(
-                    self.error_messages["inactive"],
-                    code="inactive",
-                )
+                profile = getattr(inactive_user, "vendor_profile", None)
+                code = "inactive"
+                if profile and profile.activate_on_email_verification and not profile.email_verified:
+                    code = "unverified"
+                raise forms.ValidationError(self.error_messages[code], code=code)
 
         try:
             cleaned_data = super().clean()

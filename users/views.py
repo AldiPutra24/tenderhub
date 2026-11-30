@@ -155,6 +155,7 @@ def register_view(request):
                         international_location=form.cleaned_data.get("international_location"),
                         email_verified=False,
                         email_verified_at=None,
+                        activate_on_email_verification=True,
                     )
 
             except IntegrityError:
@@ -193,22 +194,29 @@ def register_view(request):
 
 
 def verify_email_view(request, uidb64, token):
-    user = get_user_from_uid(uidb64)
-    if not user or not email_verification_token.check_token(user, token):
-        messages.error(request, "Tautan verifikasi tidak valid atau sudah kedaluwarsa.")
-        return render(request, "users/email_verification_result.html", {"verified": False})
+    with transaction.atomic():
+        user = get_user_from_uid(uidb64)
+        if not user or not email_verification_token.check_token(user, token):
+            messages.error(request, "Tautan verifikasi tidak valid atau sudah kedaluwarsa.")
+            return render(request, "users/email_verification_result.html", {"verified": False})
 
-    profile = get_or_create_profile(user)
-    if not profile.email_verified:
-        profile.email_verified = True
-        profile.email_verified_at = timezone.now()
-        profile.save(update_fields=["email_verified", "email_verified_at"])
+        profile = get_or_create_profile(user)
+        if not profile.email_verified:
+            if profile.activate_on_email_verification and not (user.is_staff or user.is_superuser):
+                user.is_active = True
+                user.save(update_fields=["is_active"])
 
-    messages.success(
-        request,
-        "Verifikasi email berhasil. Akun Anda akan melalui proses peninjauan oleh administrator.",
-    )
-    return render(request, "users/email_verification_result.html", {"verified": True})
+            profile.email_verified = True
+            profile.email_verified_at = timezone.now()
+            profile.activate_on_email_verification = False
+            profile.save(update_fields=[
+                "email_verified", "email_verified_at", "activate_on_email_verification",
+            ])
+
+    return render(request, "users/email_verification_result.html", {
+        "verified": True,
+        "account_active": user.is_active,
+    })
 
 
 def resend_verification_view(request):
@@ -277,7 +285,7 @@ def resend_verification_view(request):
 def get_user_from_uid(uidb64):
     try:
         uid = urlsafe_base64_decode(uidb64).decode()
-        return User.objects.select_related("vendor_profile").get(pk=uid)
+        return User.objects.select_for_update().get(pk=uid)
     except (TypeError, ValueError, OverflowError, User.DoesNotExist):
         return None
 

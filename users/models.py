@@ -72,6 +72,7 @@ class VendorProfile(models.Model):
 
     email_verified = models.BooleanField(default=False)
     email_verified_at = models.DateTimeField(blank=True, null=True)
+    activate_on_email_verification = models.BooleanField(default=False, editable=False)
     email_notifications_enabled = models.BooleanField(default=False)
     email_digest_frequency = models.CharField(
         max_length=20,

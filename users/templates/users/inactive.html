@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Akun Menunggu Persetujuan{% endblock %}
+{% block title %}Akun Tidak Aktif{% endblock %}
 
 {% block body %}
 <main class="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10">
     <section class="app-panel w-full max-w-lg p-6 text-center sm:p-8">
         <img src="{% static 'img/logo.svg' %}" alt="GPFE PROC HUB" class="mx-auto mb-5 h-14 w-14 object-contain">
 
-        <p class="mt-5 text-xs font-bold uppercase tracking-[0.22em] text-amber-700">Akun Menunggu Persetujuan</p>
+        <p class="mt-5 text-xs font-bold uppercase tracking-[0.22em] text-amber-700">Akun Tidak Aktif</p>
         <p class="mt-3 text-sm leading-6 text-slate-600">
-            Akun Anda masih dalam proses peninjauan oleh administrator. Anda akan dapat mengakses sistem setelah proses persetujuan selesai.
+            Hubungi admin jika Anda memerlukan bantuan untuk mengakses akun ini.
         </p>
 
         {% if messages %}

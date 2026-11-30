@@ -5,6 +5,8 @@ from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.models import User
 from django.conf import settings
 from django.core.mail import send_mail
+from django.db import transaction
+from django.db.models import Q
 from django.template.loader import render_to_string
 from django.urls import reverse
 import logging
@@ -63,8 +65,17 @@ def approve_users(modeladmin, request, queryset):
 @admin.action(description="Deactivate selected users")
 def deactivate_users(modeladmin, request, queryset):
     safe_queryset = queryset.exclude(pk=request.user.pk).exclude(is_superuser=True)
-    updated = safe_queryset.filter(is_active=True).update(is_active=False)
-    skipped = queryset.count() - safe_queryset.count()
+    with transaction.atomic():
+        user_ids = list(
+            safe_queryset.select_related(None).order_by("pk").select_for_update().values_list("pk", flat=True)
+        )
+        updated = User.objects.filter(pk__in=user_ids).filter(
+            Q(is_active=True) | Q(vendor_profile__activate_on_email_verification=True)
+        ).update(is_active=False)
+        VendorProfile.objects.filter(
+            user_id__in=user_ids, activate_on_email_verification=True,
+        ).update(activate_on_email_verification=False)
+    skipped = queryset.count() - len(user_ids)
     modeladmin.message_user(
         request,
         f"{updated} user berhasil dinonaktifkan."
@@ -173,6 +184,10 @@ class UserAdmin(DjangoUserAdmin):
 
         super().save_model(request, obj, form, change)
 
+        if change and "is_active" in form.changed_data and not obj.is_active:
+            VendorProfile.objects.filter(user=obj, activate_on_email_verification=True).update(
+                activate_on_email_verification=False,
+            )
         if was_inactive and obj.is_active:
             send_account_approved_email(obj, request=request)
 

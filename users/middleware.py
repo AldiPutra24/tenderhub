@@ -59,7 +59,7 @@ class ApprovedUserRequiredMiddleware:
                 logger.warning("Inactive session blocked path=%s", path)
                 messages.warning(
                     request,
-                    "Akun Anda masih dalam proses peninjauan oleh administrator. Anda akan dapat mengakses sistem setelah proses persetujuan selesai.",
+                    "Akun Anda tidak aktif.",
                 )
                 return redirect(reverse("inactive_account"))
 
@@ -81,11 +81,11 @@ class ApprovedUserRequiredMiddleware:
             return redirect(reverse("login"))
 
         if not request.user.is_active:
-            logger.warning("Pending approval user blocked user_id=%s path=%s", request.user.id, path)
+            logger.warning("Inactive user blocked user_id=%s path=%s", request.user.id, path)
             logout(request)
             messages.warning(
                 request,
-                "Akun Anda belum aktif atau masih menunggu approval admin.",
+                "Akun Anda tidak aktif.",
             )
             return redirect(reverse("login"))
 

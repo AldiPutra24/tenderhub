@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from users.forms import VendorRegisterForm
 from users.tokens import email_verification_token
@@ -64,6 +65,24 @@ class UserAdminTests(TestCase):
         self.assertTrue(self.operator.is_active)
         self.assertTrue(protected_superuser.is_active)
         self.assertFalse(regular_user.is_active)
+
+    def test_deactivate_action_cancels_automatic_activation(self):
+        user = User.objects.create_user(username="pending", is_active=False)
+        profile = VendorProfile.objects.create(user=user, activate_on_email_verification=True)
+
+        response = self.client.post(
+            reverse("admin:auth_user_changelist"),
+            {
+                "action": "deactivate_users",
+                "_selected_action": [user.pk],
+                "select_across": "0",
+                "index": "0",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        profile.refresh_from_db()
+        self.assertFalse(profile.activate_on_email_verification)
 
     def test_admin_can_bulk_update_notification_preferences(self):
         user = User.objects.create_user(
@@ -222,6 +241,9 @@ class PasswordResetTests(TestCase):
 class EmailVerificationTests(TestCase):
     def setUp(self):
         cache.clear()
+        turnstile = patch("users.views.TurnstileService.verify", return_value=True)
+        turnstile.start()
+        self.addCleanup(turnstile.stop)
 
     def get_registration_payload(self, email="vendor@example.com"):
         return {
@@ -255,7 +277,7 @@ class EmailVerificationTests(TestCase):
         )
         return user
 
-    def test_register_creates_unverified_inactive_user_and_sends_email(self):
+    def test_vendor_can_log_in_after_registering_and_verifying_email(self):
         response = self.client.post(reverse("register"), self.get_registration_payload())
 
         self.assertRedirects(response, reverse("login"))
@@ -265,7 +287,27 @@ class EmailVerificationTests(TestCase):
         self.assertIsNone(user.vendor_profile.email_verified_at)
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].subject, "Verifikasi Email - GPFE PROC HUB")
-        self.assertIn("/accounts/verify-email/", mail.outbox[0].body)
+        verification_url = next(
+            line for line in mail.outbox[0].body.splitlines()
+            if "/accounts/verify-email/" in line
+        )
+
+        login_payload = {"username": user.email, "password": "StrongPass123!"}
+        response = self.client.post(reverse("login"), login_payload)
+        self.assertContains(response, "Email belum diverifikasi")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        response = self.client.get(urlsplit(verification_url).path)
+        self.assertContains(response, "Akun Anda sudah aktif.")
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertTrue(user.vendor_profile.email_verified)
+        self.assertIsNotNone(user.vendor_profile.email_verified_at)
+        self.assertFalse(user.vendor_profile.activate_on_email_verification)
+
+        response = self.client.post(reverse("login"), login_payload)
+        self.assertRedirects(response, reverse("dashboard"))
+        self.assertEqual(self.client.get(reverse("tender_list")).status_code, 200)
 
     @patch("users.email_verification.send_mail", side_effect=Exception("SMTP down"))
     def test_register_does_not_500_when_verification_email_fails(self, mocked_send_mail):
@@ -284,46 +326,36 @@ class EmailVerificationTests(TestCase):
         self.assertEqual(len(mail.outbox), 0)
         mocked_send_mail.assert_called_once()
 
-    def test_unverified_user_cannot_login(self):
-        self.create_pending_user(verified=False)
-        response = self.client.post(
-            reverse("login"),
-            {"username": "pending@example.com", "password": "StrongPass123!"},
+    def test_invalid_verification_link_keeps_account_inactive(self):
+        user = self.create_pending_user()
+        profile = user.vendor_profile
+        profile.activate_on_email_verification = True
+        profile.save(update_fields=["activate_on_email_verification"])
+        uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
+
+        response = self.client.get(
+            reverse("verify_email", kwargs={"uidb64": uidb64, "token": "invalid-token"})
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Akun Anda belum aktif atau masih menunggu approval admin.")
+        self.assertContains(response, "Tautan tidak valid")
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertFalse(user.vendor_profile.email_verified)
+        self.assertTrue(user.vendor_profile.activate_on_email_verification)
 
-    def test_valid_verification_link_marks_profile_verified(self):
-        user = self.create_pending_user(verified=False)
+    def test_verification_does_not_activate_account_without_registration_flag(self):
+        user = self.create_pending_user()
         uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
         token = email_verification_token.make_token(user)
-        url = reverse("verify_email", kwargs={"uidb64": uidb64, "token": token})
-        response = self.client.get(url)
 
-        self.assertEqual(response.status_code, 200)
-        user.vendor_profile.refresh_from_db()
-        self.assertTrue(user.vendor_profile.email_verified)
-        self.assertIsNotNone(user.vendor_profile.email_verified_at)
-
-    def test_verified_pending_user_cannot_login_until_admin_approved(self):
-        self.create_pending_user(verified=True)
-        response = self.client.post(
-            reverse("login"),
-            {"username": "pending@example.com", "password": "StrongPass123!"},
+        response = self.client.get(
+            reverse("verify_email", kwargs={"uidb64": uidb64, "token": token})
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Akun Anda belum aktif atau masih menunggu approval admin.")
-        self.assertNotIn("_auth_user_id", self.client.session)
-
-    def test_admin_approved_user_gets_full_access(self):
-        user = self.create_pending_user(verified=True, active=False)
-        user.is_active = True
-        user.save(update_fields=["is_active"])
-
-        self.assertTrue(self.client.login(username="pending@example.com", password="StrongPass123!"))
-        self.assertEqual(self.client.get(reverse("tender_list")).status_code, 200)
+        self.assertContains(response, "Verifikasi email berhasil")
+        user.refresh_from_db()
+        self.assertFalse(user.is_active)
+        self.assertTrue(user.vendor_profile.email_verified)
 
     def test_resend_verification_is_neutral_and_rate_limited(self):
         self.create_pending_user(verified=False)
@@ -409,7 +441,7 @@ class LoginSessionTests(TestCase):
         response = self.client.post(reverse("login"), self.login_payload())
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Akun Anda belum aktif atau masih menunggu approval admin.")
+        self.assertContains(response, "Akun Anda tidak aktif.")
         self.assertNotIn("_auth_user_id", self.client.session)
 
     def test_active_unverified_user_cannot_login_and_gets_no_session(self):
