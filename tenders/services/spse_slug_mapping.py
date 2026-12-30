@@ -14,7 +14,7 @@ USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
 )
-EXCLUDED_SLUGS = {"latihan", "dpd"}
+EXCLUDED_SLUGS = {"latihan"}
 PORTAL_ENTRY_RE = re.compile(
     r'\{name:"(?P<name>(?:\\.|[^"\\])*)",oldUrl:"(?P<old_url>(?:\\.|[^"\\])*)",newUrlPath:"(?P<slug>(?:\\.|[^"\\])*)"\}'
 )

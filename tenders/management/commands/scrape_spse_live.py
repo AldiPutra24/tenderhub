@@ -32,7 +32,7 @@ DEFAULT_SLEEP_MAX_SECONDS = 3
 REQUEST_TIMEOUT_SECONDS = 60
 MAX_RETRIES = 3
 TOKEN_RE = re.compile(r"authenticityToken\s*=\s*['\"]([^'\"]+)['\"]")
-EXCLUDED_SLUGS = {"latihan", "dpd"}
+EXCLUDED_SLUGS = {"latihan"}
 STATUS_CHOICES = {"OPEN", "ONGOING", "FINISH", "FAILED"}
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
