@@ -87,6 +87,7 @@
             <div>
                 <label for="tahun-filter" class="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">Tahun</label>
                 <select id="tahun-filter" name="tahun" class="field-control h-10 rounded-xl text-sm" hx-get="{% url 'tender_list' %}" hx-target="#tender-list" hx-include="#tender-filter-form" hx-trigger="change" hx-indicator="#tender-loading">
+                    <option value="" {% if not selected_filters.tahun %}selected{% endif %}>Semua Tahun</option>
                     {% for option in filter_options.tahun %}
                     <option value="{{ option }}" {% if selected_filters.tahun == option %}selected{% endif %}>{{ option }}</option>
                     {% endfor %}
@@ -182,7 +183,7 @@
             </div>
 
             <div class="ml-auto self-end">
-                <button type="button" data-reset-filters data-current-year="{% now 'Y' %}" class="btn-secondary flex h-10 w-10 items-center justify-center rounded-xl reset-icon-btn" title="Reset Filter" hx-get="{% url 'tender_list' %}" hx-target="#tender-list" hx-include="#tender-filter-form" hx-trigger="change" hx-indicator="#tender-loading">
+                <button type="button" data-reset-filters data-current-year="{% now 'Y' %}" data-default-status="OPEN" class="btn-secondary flex h-10 w-10 items-center justify-center rounded-xl reset-icon-btn" title="Reset Filter" hx-get="{% url 'tender_list' %}" hx-target="#tender-list" hx-include="#tender-filter-form" hx-trigger="change" hx-indicator="#tender-loading">
                     <svg width="20" height="20" viewBox="0 0 620 620" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                         <path d="M142.705 513.58C126.401 533.421 96.7833 536.491 79.6014 517.404C61.843 497.677 46.6483 475.702 34.4318 451.993C15.0949 414.466 3.62675 373.385 0.73045 331.268C-2.16585 289.151 3.57073 246.887 17.5885 207.066C31.6062 167.245 53.6097 130.706 82.2499 99.691C110.89 68.6757 145.563 43.8369 184.144 26.6976C222.724 9.55837 264.399 0.479787 306.613 0.0185061C348.826 -0.442774 390.69 7.72297 429.635 24.0151C454.241 34.3081 477.354 47.7076 498.43 63.8414C518.823 79.4515 518.117 109.219 499.635 127.05V127.05C481.153 144.88 451.912 143.839 430.559 129.571C418.982 121.836 406.657 115.212 393.745 109.811C366.483 98.4061 337.179 92.6901 307.629 93.013C278.079 93.3359 248.907 99.6909 221.901 111.688C194.894 123.686 170.623 141.073 150.575 162.784C130.527 184.494 115.124 210.071 105.312 237.946C95.4995 265.821 91.4839 295.406 93.5113 324.888C95.5387 354.369 103.566 383.126 117.102 409.395C123.513 421.837 131.096 433.596 139.727 444.522C155.648 464.673 159.01 493.739 142.705 513.58V513.58Z" fill="black"/>
                         <path d="M573.5 310C599.181 310 620.357 330.934 616.519 356.327C608.303 410.691 585.722 462.191 550.729 505.319C505.915 560.551 443.472 598.693 373.873 613.348C304.274 628.003 231.752 618.279 168.472 585.808C119.059 560.452 77.6284 522.43 48.1873 475.995C34.4358 454.306 45.3724 426.61 68.8731 416.255V416.255C92.3738 405.899 119.458 416.969 134.575 437.73C154.439 465.011 180.526 487.464 210.93 503.065C255.227 525.795 305.992 532.602 354.711 522.344C403.431 512.085 447.141 485.386 478.51 446.724C500.042 420.186 514.86 389.121 522.037 356.146C527.499 331.052 547.819 310 573.5 310V310Z" fill="#5D5D5D"/>
@@ -221,6 +222,7 @@
                 if (el.type === "checkbox") { el.checked = false; }
                 else if (el.type === "hidden") { /* keep hidden page=1 */ }
                 else if (el.name === "tahun" && currentYear) { el.value = currentYear; }
+                else if (el.name === "status") { el.value = resetBtn.getAttribute("data-default-status"); }
                 else { el.value = ""; }
             });
             document.querySelectorAll("[data-multi]").forEach(function (root) {

@@ -237,10 +237,11 @@ def get_year_options(queryset=None):
 
 
 def get_selected_year_filter(request):
+    # Tanpa parameter: tahun berjalan. Parameter kosong (?tahun=): semua tahun.
     selected_year = request.GET.get("tahun")
     if selected_year is None:
         selected_year = request.GET.get("tahun_anggaran", str(timezone.localdate().year))
-    return selected_year.strip() or str(timezone.localdate().year)
+    return selected_year.strip()
 
 
 def get_lpse_tender_filter_options(queryset):
@@ -270,8 +271,9 @@ def get_selected_filters(request, sort_options=None):
         sort = "created_desc"
 
     status = request.GET.get("status", "").strip()
-    if not status and sort_options is SORT_OPTIONS:
+    if "status" not in request.GET and sort_options is SORT_OPTIONS:
         # Default status OPEN hanya bila URL tidak membawa ?status=.
+        # Parameter kosong (?status=) berarti semua status.
         status = DEFAULT_TENDER_STATUS
 
     return {
@@ -559,7 +561,10 @@ def open_tender_notification(request, notification_id):
     notification = mark_notification_read(notification_id, request.user)
     if not notification:
         raise Http404("Notifikasi tidak ditemukan")
-    return redirect(f"{reverse('tender_list')}?{urlencode({'tender': notification.tender.kode_tender})}")
+    # status dan tahun kosong agar filter default (OPEN, tahun berjalan) tidak
+    # menyembunyikan tender yang dinotifikasikan.
+    params = {"tender": notification.tender.kode_tender, "status": "", "tahun": ""}
+    return redirect(f"{reverse('tender_list')}?{urlencode(params)}")
 
 
 def tender_list(request):

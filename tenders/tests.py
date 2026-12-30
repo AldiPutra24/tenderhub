@@ -133,6 +133,93 @@ class TenderFilterDefaultYearTests(SimpleTestCase):
         self.assertEqual(selected["tahun"], "")
 
 
+class AllYearsFilterPageTests(TestCase):
+    def setUp(self):
+        user = User.objects.create_user("vendor-tahun", password="x")
+        VendorProfile.objects.create(
+            user=user, institution_email="tahun@example.com", email_verified=True
+        )
+        self.client.force_login(user)
+        self.current_year = timezone.localdate().year
+        for year in (self.current_year, self.current_year - 1):
+            Tender.objects.create(
+                kode_tender=f"T{year}",
+                nama_paket=f"Paket {year}",
+                lpse_slug="jakarta",
+                lpse_name="LPSE Jakarta",
+                status="OPEN",
+                tahun_anggaran=str(year),
+            )
+
+    def get_page(self, url, params=None):
+        return self.client.get(url, params or {}, secure=True)
+
+    def test_pages_offer_all_years_and_apply_it(self):
+        pages = [
+            (reverse("tender_list"), lambda c: c["total_count"]),
+            (reverse("lpse_detail", kwargs={"slug": "jakarta"}), lambda c: c["total_count"]),
+            (reverse("dashboard"), lambda c: c["dashboard_stats"]["total_tender"]),
+        ]
+        for url, get_total in pages:
+            with self.subTest(url=url):
+                # Sort default (AI Match) memakai REGEXP_REPLACE yang hanya ada di PostgreSQL.
+                default = self.get_page(url, {"sort": "created_desc"})
+                self.assertEqual(get_total(default.context), 1)
+                self.assertContains(default, '<option value="" >Semua Tahun</option>', html=True)
+
+                all_years = self.get_page(url, {"sort": "created_desc", "tahun": ""})
+                self.assertEqual(get_total(all_years.context), 2)
+                self.assertContains(
+                    all_years, '<option value="" selected>Semua Tahun</option>', html=True
+                )
+
+    def test_explorer_all_statuses_and_default_open(self):
+        Tender.objects.create(
+            kode_tender="TFINISH",
+            nama_paket="Paket selesai",
+            lpse_slug="jakarta",
+            status="FINISH",
+            tahun_anggaran=str(self.current_year),
+        )
+        url = reverse("tender_list")
+
+        default = self.get_page(url, {"sort": "created_desc"})
+        self.assertEqual(default.context["selected_filters"]["status"], "OPEN")
+        self.assertEqual(default.context["total_count"], 1)
+
+        all_statuses = self.get_page(url, {"sort": "created_desc", "status": ""})
+        self.assertEqual(all_statuses.context["selected_filters"]["status"], "")
+        self.assertEqual(all_statuses.context["total_count"], 2)
+
+        everything = self.get_page(url, {"sort": "created_desc", "status": "", "tahun": ""})
+        self.assertEqual(everything.context["total_count"], 3)
+
+    def test_dashboard_link_keeps_all_years(self):
+        response = self.get_page(reverse("dashboard"), {"tahun": ""})
+        self.assertContains(response, f'href="{reverse("tender_list")}?status=&amp;tahun="')
+
+    def test_opening_notification_shows_non_open_tender_from_other_year(self):
+        tender = Tender.objects.get(kode_tender=f"T{self.current_year - 1}")
+        tender.status = "ONGOING"
+        tender.save()
+        notification = TenderNotification.objects.create(
+            user=User.objects.get(username="vendor-tahun"),
+            tender=tender,
+            notification_type=TenderNotification.WATCHLIST_LPSE,
+            title=tender.nama_paket,
+        )
+
+        response = self.client.post(
+            reverse("tender_notification_open", args=[notification.id]), secure=True
+        )
+        self.assertEqual(response.status_code, 302)
+
+        page = self.get_page(f"{response.url}&sort=created_desc")
+        self.assertEqual([t.id for t in page.context["tenders"]], [tender.id])
+        notification.refresh_from_db()
+        self.assertTrue(notification.is_read)
+
+
 class SpseSlugMappingTests(SimpleTestCase):
     def test_parse_portal_entries_extracts_safe_unique_slugs(self):
         script_text = (

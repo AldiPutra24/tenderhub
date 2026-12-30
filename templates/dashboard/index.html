@@ -34,6 +34,7 @@
                             <select id="dashboard-tahun"
                                     name="tahun"
                                     class="h-10 min-w-32 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100">
+                                <option value="" {% if not selected_tahun %}selected{% endif %}>Semua Tahun</option>
                                 {% for option in tahun_options %}
                                 <option value="{{ option }}" {% if selected_tahun == option %}selected{% endif %}>{{ option }}</option>
                                 {% endfor %}
@@ -44,7 +45,7 @@
                             Terapkan
                         </button>
                     </form>
-                    <a href="{% url 'tender_list' %}{% if selected_tahun %}?tahun={{ selected_tahun|urlencode }}{% endif %}"
+                    <a href="{% url 'tender_list' %}?status=&amp;tahun={{ selected_tahun|urlencode }}"
                        class="inline-flex h-10 items-center justify-center rounded-xl bg-slate-950 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 focus:outline-none focus:ring-4 focus:ring-slate-300">
                         Lihat Semua Tender
                     </a>
@@ -166,7 +167,7 @@
                 <h2 class="text-base font-semibold text-slate-950">Tender Terbaru</h2>
                 <p class="mt-1 text-sm text-slate-500">15 tender terbaru berdasarkan tanggal pembuatan.</p>
             </div>
-                <a href="{% url 'tender_list' %}{% if selected_tahun %}?tahun={{ selected_tahun|urlencode }}{% endif %}" class="inline-flex h-9 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-100">
+                <a href="{% url 'tender_list' %}?status=&amp;tahun={{ selected_tahun|urlencode }}" class="inline-flex h-9 items-center justify-center rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-100">
                     Lihat Semua Tender
                 </a>
         </div>
